@@ -10,12 +10,28 @@ import {
   Loader2,
   Search,
   RotateCcw,
+  Lock,
+  AlertCircle,
 } from 'lucide-react'
 import pb from '../lib/pb'
 import StatusBadge from '../components/StatusBadge'
 
 const READER_ID = 'technova-qr-reader'
 const COOLDOWN_MS = 3000
+const SCAN_UNLOCKED_KEY = 'scan_unlocked'
+const SCAN_PIN = String(import.meta.env.VITE_SCAN_PIN || '').trim()
+const PIN_ENABLED = SCAN_PIN.length > 0
+
+function readInitialUnlocked() {
+  if (!PIN_ENABLED) {
+    return true
+  }
+  try {
+    return sessionStorage.getItem(SCAN_UNLOCKED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 
 function escapeFilterValue(value) {
   return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')
@@ -36,6 +52,9 @@ export default function ScanPage() {
   const cooldownTimerRef = useRef(null)
   const mountedRef = useRef(true)
 
+  const [unlocked, setUnlocked] = useState(readInitialUnlocked)
+  const [pinInput, setPinInput] = useState('')
+  const [pinError, setPinError] = useState('')
   const [cameraActive, setCameraActive] = useState(false)
   const [cameraStarting, setCameraStarting] = useState(false)
   const [cameraError, setCameraError] = useState('')
@@ -346,6 +365,101 @@ export default function ScanPage() {
     await processToken(trimmed)
   }
 
+  const handleUnlock = (event) => {
+    event.preventDefault()
+    if (pinInput.trim() !== SCAN_PIN) {
+      setPinError('Incorrect scanner PIN.')
+      setPinInput('')
+      return
+    }
+    setPinError('')
+    setPinInput('')
+    try {
+      sessionStorage.setItem(SCAN_UNLOCKED_KEY, 'true')
+    } catch {
+      undefined
+    }
+    setUnlocked(true)
+  }
+
+  const handleLock = async () => {
+    clearCooldownTimer()
+    cooldownUntilRef.current = 0
+    processingRef.current = false
+    setCooldownSec(0)
+    setProcessing(false)
+    setCameraError('')
+    await stopCamera()
+    try {
+      sessionStorage.removeItem(SCAN_UNLOCKED_KEY)
+    } catch {
+      undefined
+    }
+    setPinInput('')
+    setPinError('')
+    setUnlocked(false)
+  }
+
+  if (PIN_ENABLED && !unlocked) {
+    return (
+      <section className="mx-auto flex w-full max-w-md flex-col px-4 py-12 sm:py-20">
+        <div className="rounded-xl border border-[#DDD4C4] bg-[#FAF7F2] p-7 sm:p-8">
+          <div className="mb-6 flex items-center justify-between gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#DDD4C4] bg-[#EFE9DD] text-[#1C1917]">
+              <Lock className="h-4 w-4" />
+            </div>
+            <StatusBadge label="Scanner Gate" variant="neutral" dot={false} />
+          </div>
+
+          <h1 className="text-2xl font-semibold tracking-tight text-[#1C1917]">
+            Meal Pass Scanner
+          </h1>
+          <p className="mt-1.5 text-sm text-[#6B6258]">
+            Enter the scanner PIN to unlock the 2-scan QR verification console.
+          </p>
+
+          <form onSubmit={handleUnlock} className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="scan-pin-input"
+                className="mb-1.5 block text-xs font-medium text-[#6B6258]"
+              >
+                Scanner PIN
+              </label>
+              <input
+                id="scan-pin-input"
+                type="password"
+                inputMode="numeric"
+                autoFocus
+                value={pinInput}
+                onChange={(event) => {
+                  setPinInput(event.target.value)
+                  setPinError('')
+                }}
+                placeholder="••••"
+                className="w-full rounded-lg border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-2.5 font-mono text-lg tracking-[0.4em] text-[#1C1917] placeholder-[#6B6258]/60 outline-none transition focus:border-[#1C1917]"
+              />
+            </div>
+
+            {pinError && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#8C3A32]/30 bg-[#F4E8E6] px-3 py-2.5 text-xs text-[#8C3A32]">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>{pinError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="flex h-11 w-full items-center justify-center rounded-lg bg-[#1C1917] text-sm font-medium text-[#FAF7F2] transition hover:bg-[#1C1917]/90"
+            >
+              Unlock Scanner
+            </button>
+          </form>
+        </div>
+      </section>
+    )
+  }
+
   const isSuccess = result?.status === 'brunch' || result?.status === 'dinner'
   const isWarning = result?.status === 'exhausted'
   const isInvalid = result?.status === 'invalid' || result?.status === 'error'
@@ -361,10 +475,22 @@ export default function ScanPage() {
             Strict 2-scan QR verification: 1st scan claims Brunch, 2nd scan claims Early Dinner.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-xs text-[#6B6258]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#2D5A43]" />
-          Live
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-[#6B6258]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2D5A43]" />
+            Live
+          </span>
+          {PIN_ENABLED && (
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FAF7F2] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition hover:bg-[#EFE9DD]"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>Lock</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 rounded-xl border border-[#DDD4C4] bg-[#FAF7F2] p-5 sm:p-6">
