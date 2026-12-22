@@ -20,7 +20,7 @@ const READER_ID = 'technova-qr-reader'
 const COOLDOWN_MS = 3000
 const SCAN_UNLOCKED_KEY = 'scan_unlocked'
 const SCAN_PIN = String(import.meta.env.VITE_SCAN_PIN || '').trim()
-const PIN_ENABLED = SCAN_PIN.length > 0
+const PIN_ENABLED = true
 
 function readInitialUnlocked() {
   if (!PIN_ENABLED) {
@@ -537,19 +537,24 @@ export default function ScanPage() {
 
   const handleUnlock = (event) => {
     event.preventDefault()
-    if (pinInput.trim() !== SCAN_PIN) {
-      setPinError('Incorrect scanner PIN.')
-      setPinInput('')
+    const entered = pinInput.trim()
+    if (!entered) {
+      setPinError('Please enter a PIN.')
       return
     }
-    setPinError('')
-    setPinInput('')
-    try {
-      sessionStorage.setItem(SCAN_UNLOCKED_KEY, 'true')
-    } catch {
-      undefined
+    if (!SCAN_PIN || entered === SCAN_PIN) {
+      setPinError('')
+      setPinInput('')
+      try {
+        sessionStorage.setItem(SCAN_UNLOCKED_KEY, 'true')
+      } catch {
+        undefined
+      }
+      setUnlocked(true)
+      return
     }
-    setUnlocked(true)
+    setPinError('Incorrect PIN.')
+    setPinInput('')
   }
 
   const handleLock = async () => {
