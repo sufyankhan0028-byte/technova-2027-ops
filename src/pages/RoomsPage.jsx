@@ -4,15 +4,15 @@ import {
   AlertTriangle,
   Lock,
   Unlock,
-  Coffee,
-  Utensils,
-  Cookie,
   IdCard,
   Loader2,
   X,
   AlertCircle,
   Users,
   Check,
+  CheckCircle2,
+  Clock,
+  QrCode,
   Building2,
   ChevronRight,
   ArrowLeft,
@@ -21,6 +21,7 @@ import pb from '../lib/pb'
 import StatusBadge from '../components/StatusBadge'
 import Toast from '../components/Toast'
 import TicketModal from '../components/TicketModal'
+import CheckInConfirmModal from '../components/CheckInConfirmModal'
 
 const FLOOR_KEY = 'technova_selected_floor'
 const ADMIN_SESSION_KEY = 'technova_admin_unlocked'
@@ -35,12 +36,19 @@ const FLOOR_PINS = {
   '4th Floor': '4444',
 }
 
-const PERK_ICONS = [
-  { field: 'breakfast', label: 'Breakfast', icon: Coffee },
-  { field: 'lunch', label: 'Lunch', icon: Utensils },
-  { field: 'snacks', label: 'Snacks', icon: Cookie },
-  { field: 'swag_id', label: 'ID/Kit', icon: IdCard },
+const MEAL_STATUSES = [
+  { field: 'brunch_claimed', label: 'Brunch' },
+  { field: 'dinner_claimed', label: 'Early Dinner' },
 ]
+
+function generateQrToken(teamId) {
+  const prefix = String(teamId || 'TN').trim() || 'TN'
+  const suffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 6)
+      : Math.random().toString(36).slice(2, 8)
+  return `${prefix}-${suffix}`
+}
 
 function isAdminUnlocked() {
   try {
@@ -161,6 +169,8 @@ export default function RoomsPage() {
   const [ticketRoomId, setTicketRoomId] = useState(null)
   const [ticketBusy, setTicketBusy] = useState(false)
   const [pendingPerks, setPendingPerks] = useState({})
+  const [qrBusyId, setQrBusyId] = useState(null)
+  const [qrConfirmation, setQrConfirmation] = useState(null)
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
   const rosterRef = useRef(null)
@@ -484,6 +494,48 @@ export default function RoomsPage() {
   const handleOpenTicket = (event, roomId) => {
     event.stopPropagation()
     setTicketRoomId(roomId)
+  }
+
+  const handleViewQr = async (team) => {
+    if (qrBusyId || !selectedRoom) {
+      return
+    }
+    let qrToken = String(team.qr_token || '').trim()
+
+    if (!qrToken) {
+      setQrBusyId(team.id)
+      try {
+        qrToken = generateQrToken(team.team_id)
+        const updated = await pb.collection('teams').update(team.id, {
+          qr_token: qrToken,
+        })
+        setTeams((prev) => applyRealtimeEvent(prev, { action: 'update', record: updated }, null))
+        qrToken = updated.qr_token || qrToken
+      } catch (error) {
+        showToast({
+          variant: 'error',
+          title: 'QR Generation Failed',
+          message: error?.message || 'Could not generate meal pass QR token.',
+        })
+        setQrBusyId(null)
+        return
+      } finally {
+        setQrBusyId(null)
+      }
+    }
+
+    setQrConfirmation({
+      teamId: team.team_id || '',
+      teamName: team.team_name || '',
+      leaderName: team.leader_name || '',
+      leaderEmail: team.leader_email || '',
+      roomName: selectedRoom.name || 'Unassigned',
+      floor: selectedRoom.floor ?? '',
+      seatLabel: team.seat_label || 'TBD',
+      teamSize: Number(team.team_size || 0),
+      qrToken,
+      isReopen: true,
+    })
   }
 
   const handleTogglePerk = async (team, field) => {
@@ -1041,35 +1093,64 @@ export default function RoomsPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
-                    {PERK_ICONS.map(({ field, label, icon: Icon }) => {
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                    {MEAL_STATUSES.map(({ field, label }) => {
                       const claimed = Boolean(team[field])
-                      const isPerkBusy = Boolean(pendingPerks[`${team.id}:${field}`])
                       return (
-                        <button
+                        <span
                           key={field}
-                          type="button"
-                          disabled={isPerkBusy}
-                          aria-pressed={claimed}
-                          aria-label={`${label}: ${claimed ? 'Done' : 'Pending'}`}
-                          onClick={() => handleTogglePerk(team, field)}
+                          aria-label={`${label}: ${claimed ? 'Claimed' : 'Pending'}`}
                           className={
                             claimed
-                              ? 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#2D5A43] bg-[#2D5A43] px-3 py-1.5 text-xs font-medium text-[#FAF7F2] transition hover:bg-[#234735] disabled:cursor-not-allowed disabled:opacity-60'
-                              : 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-1.5 text-xs font-medium text-[#6B6258] transition hover:border-[#1C1917]/30 hover:text-[#1C1917] disabled:cursor-not-allowed disabled:opacity-60'
+                              ? 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#2D5A43]/30 bg-[#E9F0EC] px-3 py-1.5 text-xs font-medium text-[#2D5A43]'
+                              : 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-1.5 text-xs font-medium text-[#6B6258]'
                           }
                         >
-                          {isPerkBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                          ) : claimed ? (
-                            <Check className="h-3.5 w-3.5 shrink-0" />
+                          {claimed ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                           ) : (
-                            <Icon className="h-3.5 w-3.5 shrink-0" />
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
                           )}
                           <span>{label}</span>
-                        </button>
+                        </span>
                       )
                     })}
+
+                    <button
+                      type="button"
+                      disabled={Boolean(pendingPerks[`${team.id}:swag_id`])}
+                      aria-pressed={Boolean(team.swag_id)}
+                      aria-label={`ID/Kit: ${team.swag_id ? 'Done' : 'Pending'}`}
+                      onClick={() => handleTogglePerk(team, 'swag_id')}
+                      className={
+                        team.swag_id
+                          ? 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#2D5A43] bg-[#2D5A43] px-3 py-1.5 text-xs font-medium text-[#FAF7F2] transition hover:bg-[#234735] disabled:cursor-not-allowed disabled:opacity-60'
+                          : 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-1.5 text-xs font-medium text-[#6B6258] transition hover:border-[#1C1917]/30 hover:text-[#1C1917] disabled:cursor-not-allowed disabled:opacity-60'
+                      }
+                    >
+                      {pendingPerks[`${team.id}:swag_id`] ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : team.swag_id ? (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <IdCard className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>ID/Kit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={qrBusyId === team.id}
+                      onClick={() => handleViewQr(team)}
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition hover:bg-[#EFE9DD] disabled:opacity-50"
+                    >
+                      {qrBusyId === team.id ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <QrCode className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>View QR</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1084,6 +1165,11 @@ export default function RoomsPage() {
         busy={ticketBusy}
         onClose={() => setTicketRoomId(null)}
         onSubmit={handleSubmitTicket}
+      />
+
+      <CheckInConfirmModal
+        confirmation={qrConfirmation}
+        onDone={() => setQrConfirmation(null)}
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />

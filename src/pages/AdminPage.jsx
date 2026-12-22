@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Lock, LogOut, Trophy, LifeBuoy, Megaphone, Upload, AlertCircle } from 'lucide-react'
+import { Lock, LogOut, Trophy, LifeBuoy, Megaphone, Upload, Utensils, AlertCircle } from 'lucide-react'
 import StatusBadge from '../components/StatusBadge'
 import Toast from '../components/Toast'
 import AdminLeaderboardTab from '../components/AdminLeaderboardTab'
 import AdminHelpdeskTab from '../components/AdminHelpdeskTab'
 import AdminBroadcastTab from '../components/AdminBroadcastTab'
 import AdminDataImportTab from '../components/AdminDataImportTab'
+import AdminMealsTab from '../components/AdminMealsTab'
 
 const ADMIN_SESSION_KEY = 'technova_admin_unlocked'
 const ATTEMPTS_KEY = 'technova_admin_attempts'
@@ -16,6 +17,7 @@ const EXPECTED_PIN = String(import.meta.env.VITE_ADMIN_PIN || '2027')
 
 const TABS = [
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+  { id: 'meals', label: 'Meal Override', icon: Utensils },
   { id: 'helpdesk', label: 'Helpdesk', icon: LifeBuoy },
   { id: 'broadcast', label: 'Broadcast', icon: Megaphone },
   { id: 'data_import', label: 'Data Import', icon: Upload },
@@ -335,6 +337,7 @@ export default function AdminPage() {
 
       <div className="mt-7">
         {activeTab === 'leaderboard' && <AdminLeaderboardTab showToast={showToast} />}
+        {activeTab === 'meals' && <AdminMealsTab showToast={showToast} />}
         {activeTab === 'helpdesk' && <AdminHelpdeskTab showToast={showToast} />}
         {activeTab === 'broadcast' && <AdminBroadcastTab showToast={showToast} />}
         {activeTab === 'data_import' && <AdminDataImportTab showToast={showToast} />}

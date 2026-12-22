@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ClipboardCheck, Building2, Megaphone, Menu, X } from 'lucide-react'
+import { ClipboardCheck, Building2, ScanLine, Megaphone, Menu, X } from 'lucide-react'
 
 const navItems = [
   {
@@ -14,6 +14,12 @@ const navItems = [
     label: 'Rooms',
     description: 'Live Capacity & Floor View',
     icon: Building2,
+  },
+  {
+    to: '/scan',
+    label: 'Scan',
+    description: '2-Scan QR Meal Pass',
+    icon: ScanLine,
   },
   {
     to: '/broadcasts',

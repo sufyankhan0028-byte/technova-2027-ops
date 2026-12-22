@@ -5,6 +5,7 @@ import BroadcastBanner from './components/BroadcastBanner'
 import Navbar from './components/Navbar'
 import DeskPage from './pages/DeskPage'
 import RoomsPage from './pages/RoomsPage'
+import ScanPage from './pages/ScanPage'
 import BroadcastsPage from './pages/BroadcastsPage'
 import MentorPage from './pages/MentorPage'
 import AdminPage from './pages/AdminPage'
@@ -70,6 +71,7 @@ function AppLayout() {
           <Route path="/" element={<Navigate to="/desk" replace />} />
           <Route path="/desk" element={<DeskPage />} />
           <Route path="/rooms" element={<RoomsPage />} />
+          <Route path="/scan" element={<ScanPage />} />
           <Route
             path="/broadcasts"
             element={
