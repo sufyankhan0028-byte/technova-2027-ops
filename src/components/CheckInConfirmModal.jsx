@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CheckCircle2, Download, QrCode } from 'lucide-react'
+import { CheckCircle2, Download, QrCode, MessageCircle } from 'lucide-react'
+import { buildWhatsAppShareUrl } from '../utils/whatsapp'
 
 export default function CheckInConfirmModal({ confirmation, onDone }) {
   const qrWrapperRef = useRef(null)
@@ -14,6 +15,7 @@ export default function CheckInConfirmModal({ confirmation, onDone }) {
     teamName,
     leaderName,
     leaderEmail,
+    leaderPhone,
     roomName,
     floor,
     seatLabel,
@@ -24,6 +26,17 @@ export default function CheckInConfirmModal({ confirmation, onDone }) {
 
   const headingText = teamId ? `${teamId} · ${teamName}` : teamName
   const filePrefix = String(teamId || 'team').trim() || 'team'
+  const whatsappUrl = qrToken
+    ? buildWhatsAppShareUrl(leaderPhone, {
+        teamId,
+        teamName,
+        roomName,
+        floor,
+        seatLabel,
+        teamSize,
+        qrToken,
+      })
+    : ''
 
   const handleDownloadQr = () => {
     const svg = qrWrapperRef.current?.querySelector('svg')
@@ -145,14 +158,28 @@ export default function CheckInConfirmModal({ confirmation, onDone }) {
               2-Scan Meal Pass: 1st scan = Brunch, 2nd scan = Early Dinner. Please save or screenshot this pass.
             </p>
 
-            <button
-              type="button"
-              onClick={handleDownloadQr}
-              className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#1C1917] transition hover:bg-[#EFE9DD]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Download QR</span>
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadQr}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#1C1917] transition hover:bg-[#EFE9DD]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download QR</span>
+              </button>
+
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2D5A43] px-4 text-xs font-semibold text-[#FAF7F2] transition hover:bg-[#234735]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Share on WhatsApp</span>
+                </a>
+              )}
+            </div>
           </div>
         )}
 
@@ -160,6 +187,7 @@ export default function CheckInConfirmModal({ confirmation, onDone }) {
           Leader:{' '}
           <span className="font-medium text-[#1C1917]">{leaderName || '—'}</span>
           {leaderEmail && <span> · {leaderEmail}</span>}
+          {leaderPhone && <span className="font-mono"> · {leaderPhone}</span>}
         </div>
 
         <button

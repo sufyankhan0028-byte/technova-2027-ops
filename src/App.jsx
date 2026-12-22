@@ -6,13 +6,19 @@ import Navbar from './components/Navbar'
 import DeskPage from './pages/DeskPage'
 import RoomsPage from './pages/RoomsPage'
 import ScanPage from './pages/ScanPage'
+import FoodPage from './pages/FoodPage'
+import PassPage from './pages/PassPage'
 import BroadcastsPage from './pages/BroadcastsPage'
 import MentorPage from './pages/MentorPage'
 import AdminPage from './pages/AdminPage'
 
 function AppLayout() {
   const { pathname } = useLocation()
-  const isIsolatedRoute = pathname.startsWith('/mentor') || pathname.startsWith('/admin')
+  const isIsolatedRoute =
+    pathname.startsWith('/mentor') ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/food') ||
+    pathname.startsWith('/pass')
   const [announcements, setAnnouncements] = useState([])
   const [announcementsLoading, setAnnouncementsLoading] = useState(true)
   const [announcementsError, setAnnouncementsError] = useState('')
@@ -72,6 +78,8 @@ function AppLayout() {
           <Route path="/desk" element={<DeskPage />} />
           <Route path="/rooms" element={<RoomsPage />} />
           <Route path="/scan" element={<ScanPage />} />
+          <Route path="/food" element={<FoodPage />} />
+          <Route path="/pass/:token" element={<PassPage />} />
           <Route
             path="/broadcasts"
             element={

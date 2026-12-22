@@ -3,17 +3,24 @@ import PocketBase from 'pocketbase'
 const pb = new PocketBase(process.env.PB_URL || 'http://127.0.0.1:8090')
 pb.autoCancellation(false)
 
-const dummyRooms = [
-  { name: 'Room 101', floor: '1st Floor', cap_size_2: 3, cap_size_3: 3, cap_size_4: 4 },
-  { name: 'Room 102', floor: '1st Floor', cap_size_2: 2, cap_size_3: 4, cap_size_4: 4 },
-  { name: 'Room 201', floor: '2nd Floor', cap_size_2: 4, cap_size_3: 3, cap_size_4: 3 },
-  { name: 'Room 202', floor: '2nd Floor', cap_size_2: 2, cap_size_3: 3, cap_size_4: 5 },
-  { name: 'Room 203', floor: '2nd Floor', cap_size_2: 3, cap_size_3: 3, cap_size_4: 3 },
-  { name: 'Room 301', floor: '3rd Floor', cap_size_2: 2, cap_size_3: 4, cap_size_4: 4 },
-  { name: 'Room 302', floor: '3rd Floor', cap_size_2: 3, cap_size_3: 2, cap_size_4: 5 },
-  { name: 'Room 303', floor: '3rd Floor', cap_size_2: 4, cap_size_3: 4, cap_size_4: 2 },
-  { name: 'Lab A', floor: '4th Floor', cap_size_2: 2, cap_size_3: 3, cap_size_4: 6 },
-  { name: 'Lab B', floor: '4th Floor', cap_size_2: 2, cap_size_3: 3, cap_size_4: 6 },
+const realRooms = [
+  { name: 'Room 21', floor: '2', cap_size_2: 22, cap_size_3: 0, cap_size_4: 0 },
+  { name: 'Room 22', floor: '2', cap_size_2: 20, cap_size_3: 0, cap_size_4: 0 },
+  { name: 'Room 23', floor: '2', cap_size_2: 0, cap_size_3: 16, cap_size_4: 0 },
+  { name: 'Room 24', floor: '2', cap_size_2: 0, cap_size_3: 0, cap_size_4: 17 },
+  { name: 'Room 25', floor: '2', cap_size_2: 0, cap_size_3: 0, cap_size_4: 25 },
+  { name: 'Room 26', floor: '2', cap_size_2: 0, cap_size_3: 0, cap_size_4: 17 },
+  { name: 'Room 27', floor: '2', cap_size_2: 0, cap_size_3: 0, cap_size_4: 25 },
+  { name: 'Room 28', floor: '2', cap_size_2: 0, cap_size_3: 24, cap_size_4: 0 },
+  { name: 'Room 29', floor: '2', cap_size_2: 14, cap_size_3: 0, cap_size_4: 0 },
+  { name: 'Room 32', floor: '3', cap_size_2: 0, cap_size_3: 0, cap_size_4: 17 },
+  { name: 'Room 33', floor: '3', cap_size_2: 0, cap_size_3: 0, cap_size_4: 25 },
+  { name: 'Room 34', floor: '3', cap_size_2: 0, cap_size_3: 0, cap_size_4: 18 },
+  { name: 'Room 35', floor: '3', cap_size_2: 24, cap_size_3: 0, cap_size_4: 0 },
+  { name: 'Room 36', floor: '3', cap_size_2: 0, cap_size_3: 24, cap_size_4: 0 },
+  { name: 'Room 37', floor: '3', cap_size_2: 34, cap_size_3: 0, cap_size_4: 0 },
+  { name: 'Room 38', floor: '3', cap_size_2: 0, cap_size_3: 24, cap_size_4: 0 },
+  { name: 'Room 39', floor: '3', cap_size_2: 0, cap_size_3: 21, cap_size_4: 0 },
 ]
 
 const teamNames = [
@@ -45,6 +52,13 @@ const mentorNames = [
   'Dr. Kunal Shah', 'Reema Chatterjee',
   'Nitin Sawant', 'Prof. Pallavi Joshi',
   'Siddhant Kapoor', 'Ayesha Siddiqui',
+  'Dr. Rohan Kulkarni', 'Meera Deshmukh',
+  'Anirudh Iyer', 'Prof. Snehal Patil',
+  'Vikram Chatterjee', 'Nisha Verma',
+  'Dr. Amitav Sen', 'Priyanka Nair',
+  'Karanveer Singh', 'Prof. Divya Menon',
+  'Saurabh Joshi', 'Aditi Kulkarni',
+  'Dr. Manish Gupta', 'Ritu Malhotra',
 ]
 
 async function seed() {
@@ -52,7 +66,7 @@ async function seed() {
   const roomNames = new Set(existingRooms.map((r) => r.name))
   let roomsCreated = 0
 
-  for (const room of dummyRooms) {
+  for (const room of realRooms) {
     if (roomNames.has(room.name)) {
       continue
     }
@@ -81,8 +95,12 @@ async function seed() {
       team_name: teamNames[i],
       leader_name: leaders[i],
       leader_email: `leader${i + 1}@example.com`,
+      leader_phone: '+91 9820592887',
       team_size: size,
       checked_in: false,
+      qr_token: '',
+      brunch_claimed: false,
+      dinner_claimed: false,
       breakfast: false,
       lunch: false,
       snacks: false,

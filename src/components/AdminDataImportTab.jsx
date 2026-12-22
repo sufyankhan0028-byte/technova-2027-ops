@@ -49,6 +49,7 @@ function mapTeamRow(row) {
     team_name: teamName,
     leader_name: String(row.leader_name ?? '').trim(),
     leader_email: String(row.leader_email ?? '').trim(),
+    leader_phone: String(row.leader_phone ?? row.phone ?? row.mobile ?? '').trim(),
     team_size: teamSize,
     checked_in: false,
     checked_in_at: '',

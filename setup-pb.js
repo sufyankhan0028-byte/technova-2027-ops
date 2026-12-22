@@ -89,6 +89,7 @@ async function main() {
     { type: 'text', name: 'team_name', required: true },
     { type: 'text', name: 'leader_name', required: true },
     { type: 'email', name: 'leader_email', required: false },
+    { type: 'text', name: 'leader_phone', required: false },
     { type: 'number', name: 'team_size', required: false },
     { type: 'bool', name: 'checked_in', required: false },
     { type: 'date', name: 'checked_in_at', required: false },

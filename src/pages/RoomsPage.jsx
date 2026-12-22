@@ -16,12 +16,14 @@ import {
   Building2,
   ChevronRight,
   ArrowLeft,
+  SlidersHorizontal,
 } from 'lucide-react'
 import pb from '../lib/pb'
 import StatusBadge from '../components/StatusBadge'
 import Toast from '../components/Toast'
 import TicketModal from '../components/TicketModal'
 import CheckInConfirmModal from '../components/CheckInConfirmModal'
+import EditCapacityModal from '../components/EditCapacityModal'
 
 const FLOOR_KEY = 'technova_selected_floor'
 const ADMIN_SESSION_KEY = 'technova_admin_unlocked'
@@ -34,6 +36,10 @@ const FLOOR_PINS = {
   '2nd Floor': '2222',
   '3rd Floor': '3333',
   '4th Floor': '4444',
+  '1': '1111',
+  '2': '2222',
+  '3': '3333',
+  '4': '4444',
 }
 
 const MEAL_STATUSES = [
@@ -75,7 +81,20 @@ function readSavedFloor() {
 
 function normalizeFloorLabel(floor) {
   const cleaned = String(floor ?? '').trim()
-  return cleaned || 'Main Floor'
+  if (!cleaned) {
+    return 'Main Floor'
+  }
+  if (/^\d+$/.test(cleaned)) {
+    const num = Number(cleaned)
+    const mod100 = num % 100
+    if (mod100 >= 11 && mod100 <= 13) {
+      return `${num}th Floor`
+    }
+    const mod10 = num % 10
+    const suffix = mod10 === 1 ? 'st' : mod10 === 2 ? 'nd' : mod10 === 3 ? 'rd' : 'th'
+    return `${num}${suffix} Floor`
+  }
+  return cleaned
 }
 
 function sortRooms(list) {
@@ -168,6 +187,8 @@ export default function RoomsPage() {
   const [togglingRoomId, setTogglingRoomId] = useState(null)
   const [ticketRoomId, setTicketRoomId] = useState(null)
   const [ticketBusy, setTicketBusy] = useState(false)
+  const [editCapRoomId, setEditCapRoomId] = useState(null)
+  const [editCapBusy, setEditCapBusy] = useState(false)
   const [pendingPerks, setPendingPerks] = useState({})
   const [qrBusyId, setQrBusyId] = useState(null)
   const [qrConfirmation, setQrConfirmation] = useState(null)
@@ -185,6 +206,18 @@ export default function RoomsPage() {
     }, 5000)
   }, [])
 
+  const fetchTeamsOnly = useCallback(async () => {
+    try {
+      const teamRecords = await pb.collection('teams').getFullList({
+        batch: 500,
+        requestKey: null,
+      })
+      setTeams(teamRecords)
+    } catch {
+      undefined
+    }
+  }, [])
+
   const fetchAllData = useCallback(async (isManual = false) => {
     if (isManual) {
       setRefreshing(true)
@@ -194,8 +227,8 @@ export default function RoomsPage() {
     setLoadError('')
     try {
       const [roomRecords, teamRecords] = await Promise.all([
-        pb.collection('rooms').getFullList({ batch: 200, sort: 'name' }),
-        pb.collection('teams').getFullList({ batch: 500 }),
+        pb.collection('rooms').getFullList({ batch: 200, sort: 'name', requestKey: null }),
+        pb.collection('teams').getFullList({ batch: 500, requestKey: null }),
       ])
       setRooms(sortRooms(roomRecords))
       setTeams(teamRecords)
@@ -211,32 +244,68 @@ export default function RoomsPage() {
     fetchAllData(false)
 
     let active = true
+    let unsubRooms = null
+    let unsubTeams = null
 
     pb.collection('rooms')
-      .subscribe('*', (event) => {
-        if (active) {
-          setRooms((prev) => applyRealtimeEvent(prev, event, sortRooms))
+      .subscribe(
+        '*',
+        (event) => {
+          if (active) {
+            setRooms((prev) => applyRealtimeEvent(prev, event, sortRooms))
+          }
+        },
+        { requestKey: null }
+      )
+      .then((fn) => {
+        if (!active && typeof fn === 'function') {
+          fn().catch(() => {})
+        } else {
+          unsubRooms = fn
         }
       })
       .catch(() => {})
 
     pb.collection('teams')
-      .subscribe('*', (event) => {
-        if (active) {
-          setTeams((prev) => applyRealtimeEvent(prev, event, null))
+      .subscribe(
+        '*',
+        (event) => {
+          if (active) {
+            setTeams((prev) => applyRealtimeEvent(prev, event, null))
+          }
+        },
+        { requestKey: null }
+      )
+      .then((fn) => {
+        if (!active && typeof fn === 'function') {
+          fn().catch(() => {})
+        } else {
+          unsubTeams = fn
         }
       })
       .catch(() => {})
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && active) {
+        fetchTeamsOnly()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+
     return () => {
       active = false
+      document.removeEventListener('visibilitychange', handleVisibility)
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current)
       }
-      pb.collection('rooms').unsubscribe('*').catch(() => {})
-      pb.collection('teams').unsubscribe('*').catch(() => {})
+      if (typeof unsubRooms === 'function') {
+        unsubRooms().catch(() => {})
+      }
+      if (typeof unsubTeams === 'function') {
+        unsubTeams().catch(() => {})
+      }
     }
-  }, [fetchAllData])
+  }, [fetchAllData, fetchTeamsOnly])
 
   const floorOptions = useMemo(() => {
     const map = new Map()
@@ -350,6 +419,11 @@ export default function RoomsPage() {
     [ticketRoomId, visibleRooms]
   )
 
+  const editCapRoom = useMemo(
+    () => (editCapRoomId ? visibleRooms.find((room) => room.id === editCapRoomId) || null : null),
+    [editCapRoomId, visibleRooms]
+  )
+
   const ticketRoomSeats = useMemo(() => {
     if (!ticketRoom) {
       return []
@@ -448,9 +522,8 @@ export default function RoomsPage() {
     setSelectedRoomId((prev) => {
       const next = prev === roomId ? null : roomId
       if (next) {
-        setTimeout(() => {
-          rosterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-        }, 60)
+        fetchTeamsOnly()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
       }
       return next
     })
@@ -494,6 +567,41 @@ export default function RoomsPage() {
   const handleOpenTicket = (event, roomId) => {
     event.stopPropagation()
     setTicketRoomId(roomId)
+  }
+
+  const handleOpenEditCap = (event, roomId) => {
+    event.stopPropagation()
+    setEditCapRoomId(roomId)
+  }
+
+  const handleSaveCapacity = async (room, nextCaps) => {
+    setEditCapBusy(true)
+    try {
+      const updated = await pb.collection('rooms').update(
+        room.id,
+        {
+          cap_size_2: nextCaps.cap_size_2,
+          cap_size_3: nextCaps.cap_size_3,
+          cap_size_4: nextCaps.cap_size_4,
+        },
+        { requestKey: null }
+      )
+      setRooms((prev) => applyRealtimeEvent(prev, { action: 'update', record: updated }, sortRooms))
+      setEditCapRoomId(null)
+      showToast({
+        variant: 'success',
+        title: 'Capacity Updated',
+        message: `${updated.name}: Size 2 (${updated.cap_size_2}), Size 3 (${updated.cap_size_3}), Size 4 (${updated.cap_size_4})`,
+      })
+    } catch (error) {
+      showToast({
+        variant: 'error',
+        title: 'Update Failed',
+        message: error?.data?.message || error?.message || `Could not update capacity for ${room.name}.`,
+      })
+    } finally {
+      setEditCapBusy(false)
+    }
   }
 
   const handleViewQr = async (team) => {
@@ -540,6 +648,7 @@ export default function RoomsPage() {
       teamName: team.team_name || '',
       leaderName: team.leader_name || '',
       leaderEmail: team.leader_email || '',
+      leaderPhone: team.leader_phone || '',
       roomName: selectedRoom.name || 'Unassigned',
       floor: selectedRoom.floor ?? '',
       seatLabel: team.seat_label || 'TBD',
@@ -838,7 +947,9 @@ export default function RoomsPage() {
         </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      {!selectedRoom && (
+        <>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <div className="col-span-2 rounded-lg border border-[#DDD4C4] bg-[#FAF7F2] p-5">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-medium text-[#6B6258]">Floor seats used</span>
@@ -932,9 +1043,9 @@ export default function RoomsPage() {
             const statusVariant = room.is_closed || totals.isFull ? 'red' : 'emerald'
             const barRed = totals.isCritical || room.is_closed
             const sizeStats = [
-              { label: 'S2', used: totals.used2, cap: totals.cap2 },
-              { label: 'S3', used: totals.used3, cap: totals.cap3 },
-              { label: 'S4', used: totals.used4, cap: totals.cap4 },
+              { label: 'Size 2', used: totals.used2, cap: totals.cap2 },
+              { label: 'Size 3', used: totals.used3, cap: totals.cap3 },
+              { label: 'Size 4', used: totals.used4, cap: totals.cap4 },
             ]
 
             return (
@@ -1006,47 +1117,68 @@ export default function RoomsPage() {
                   })}
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#DDD4C4] pt-3.5">
+                <div className="mt-4 space-y-2 border-t border-[#DDD4C4] pt-3.5">
                   <button
                     type="button"
-                    disabled={isToggling}
-                    onClick={(event) => handleToggleClosed(event, room)}
-                    className={
-                      room.is_closed
-                        ? 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1C1917] bg-[#1C1917] px-2.5 py-2 text-xs font-medium text-[#FAF7F2] transition hover:bg-[#1C1917]/90 disabled:opacity-50'
-                        : 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-2.5 py-2 text-xs font-medium text-[#1C1917] transition hover:bg-[#EFE9DD] disabled:opacity-50'
-                    }
+                    onClick={(event) => handleOpenEditCap(event, room.id)}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#EFE9DD] px-2.5 text-xs font-medium text-[#1C1917] transition hover:border-[#1C1917]/40 hover:bg-[#FFFFFF]"
                   >
-                    {room.is_closed ? (
-                      <Unlock className="h-3.5 w-3.5" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5" />
-                    )}
-                    <span>{room.is_closed ? 'Reopen Room' : 'Close Room'}</span>
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Edit Capacity</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={(event) => handleOpenTicket(event, room.id)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-2.5 py-2 text-xs font-medium text-[#8C3A32] transition hover:bg-[#F4E8E6]"
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    <span>Report Issue</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isToggling}
+                      onClick={(event) => handleToggleClosed(event, room)}
+                      className={
+                        room.is_closed
+                          ? 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1C1917] bg-[#1C1917] px-2.5 py-2 text-xs font-medium text-[#FAF7F2] transition hover:bg-[#1C1917]/90 disabled:opacity-50'
+                          : 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-2.5 py-2 text-xs font-medium text-[#1C1917] transition hover:bg-[#EFE9DD] disabled:opacity-50'
+                      }
+                    >
+                      {room.is_closed ? (
+                        <Unlock className="h-3.5 w-3.5" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      <span>{room.is_closed ? 'Reopen Room' : 'Close Room'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(event) => handleOpenTicket(event, room.id)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-2.5 py-2 text-xs font-medium text-[#8C3A32] transition hover:bg-[#F4E8E6]"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>Report Issue</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )
           })}
         </div>
       )}
+        </>
+      )}
 
       {selectedRoom && (
         <div
           ref={rosterRef}
-          className="mt-8 rounded-lg border border-[#DDD4C4] bg-[#FAF7F2] p-5 sm:p-6"
+          className="mt-6 rounded-lg border border-[#DDD4C4] bg-[#FAF7F2] p-5 sm:p-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DDD4C4] pb-4">
             <div>
+              <button
+                type="button"
+                onClick={() => setSelectedRoomId(null)}
+                className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-[#DDD4C4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition hover:bg-[#EFE9DD]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to All Rooms</span>
+              </button>
               <div className="flex items-center gap-1.5 text-xs font-medium text-[#2D5A43]">
                 <Users className="h-3.5 w-3.5" />
                 <span>Room Roster</span>
@@ -1113,8 +1245,8 @@ export default function RoomsPage() {
                           aria-label={`${label}: ${claimed ? 'Claimed' : 'Pending'}`}
                           className={
                             claimed
-                              ? 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#2D5A43]/30 bg-[#E9F0EC] px-3 py-1.5 text-xs font-medium text-[#2D5A43]'
-                              : 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-1.5 text-xs font-medium text-[#6B6258]'
+                              ? 'inline-flex min-h-[36px] cursor-default items-center justify-center gap-1.5 rounded-md border border-[#2D5A43] bg-[#E9F0EC] px-3 py-1.5 text-xs font-medium text-[#2D5A43]'
+                              : 'inline-flex min-h-[36px] cursor-default items-center justify-center gap-1.5 rounded-md border border-[#DDD4C4] bg-[#EFE9DD] px-3 py-1.5 text-xs font-medium text-[#6B6258]'
                           }
                         >
                           {claimed ? (
@@ -1176,6 +1308,13 @@ export default function RoomsPage() {
         busy={ticketBusy}
         onClose={() => setTicketRoomId(null)}
         onSubmit={handleSubmitTicket}
+      />
+
+      <EditCapacityModal
+        room={editCapRoom}
+        busy={editCapBusy}
+        onClose={() => setEditCapRoomId(null)}
+        onSave={handleSaveCapacity}
       />
 
       <CheckInConfirmModal
