@@ -305,6 +305,14 @@ export default function DeskPage() {
           qr_token: qrToken,
         })
         setTeams((prev) => applyRealtimeEvent(prev, { action: 'update', record: updatedTeam }, sortTeams))
+        const savedQrToken = String(updatedTeam.qr_token || '').trim()
+        if (!savedQrToken) {
+          showToast({
+            variant: 'error',
+            title: 'QR Pass Not Saved',
+            message: 'Check-in succeeded, but PocketBase did not save "qr_token". Add "qr_token" (text) to the "teams" collection.',
+          })
+        }
         setCheckInConfirmation({
           teamId: updatedTeam.team_id || '',
           teamName: updatedTeam.team_name || '',
@@ -314,7 +322,7 @@ export default function DeskPage() {
           floor: chosenRoom.floor ?? '',
           seatLabel,
           teamSize: size,
-          qrToken: updatedTeam.qr_token || qrToken,
+          qrToken: savedQrToken,
           isReopen: false,
         })
       } catch (teamUpdateError) {
@@ -344,19 +352,30 @@ export default function DeskPage() {
     if (!qrToken) {
       setQrBusyId(team.id)
       try {
-        qrToken = generateQrToken(team.team_id)
-        const updated = await pb.collection('teams').update(team.id, {
-          qr_token: qrToken,
-        })
+        const candidateToken = generateQrToken(team.team_id)
+        const updated = await pb.collection('teams').update(
+          team.id,
+          { qr_token: candidateToken },
+          { requestKey: null }
+        )
         setTeams((prev) => applyRealtimeEvent(prev, { action: 'update', record: updated }, sortTeams))
-        qrToken = updated.qr_token || qrToken
+        const persistedToken = String(updated.qr_token || '').trim()
+        if (!persistedToken) {
+          showToast({
+            variant: 'error',
+            title: 'QR Pass Not Saved',
+            message: 'PocketBase did not persist "qr_token". Add "qr_token" (text), "brunch_claimed" (bool), and "dinner_claimed" (bool) to the "teams" collection.',
+          })
+          return
+        }
+        qrToken = persistedToken
       } catch (error) {
+        console.error('QR generation error:', error, error?.data, error?.status)
         showToast({
           variant: 'error',
           title: 'QR Generation Failed',
-          message: error?.message || 'Could not generate meal pass QR token.',
+          message: error?.data?.message || error?.message || 'Could not generate meal pass QR token.',
         })
-        setQrBusyId(null)
         return
       } finally {
         setQrBusyId(null)

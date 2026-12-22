@@ -33,8 +33,20 @@ function readInitialUnlocked() {
   }
 }
 
-function escapeFilterValue(value) {
-  return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+function sanitizeToken(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim()
+}
+
+function formatPbError(err) {
+  const base =
+    err?.data?.message ||
+    err?.message ||
+    'Something went wrong while processing your request.'
+  const status = Number(err?.status || 0)
+  return status > 0 ? `${base} (HTTP ${status})` : base
 }
 
 function formatTime(date) {
@@ -131,8 +143,8 @@ export default function ScanPage() {
 
   const processToken = useCallback(
     async (rawToken) => {
-      const token = String(rawToken || '').trim()
-      if (!token) {
+      const cleanToken = sanitizeToken(rawToken)
+      if (!cleanToken) {
         return
       }
       if (processingRef.current || Date.now() < cooldownUntilRef.current) {
@@ -155,17 +167,66 @@ export default function ScanPage() {
 
       try {
         let team = null
+
         try {
           team = await pb
             .collection('teams')
-            .getFirstListItem(`qr_token = "${escapeFilterValue(token)}"`, {
+            .getFirstListItem(pb.filter('qr_token = {:token}', { token: cleanToken }), {
               expand: 'assigned_room',
+              requestKey: null,
             })
-        } catch (err) {
-          if (err?.status === 404) {
-            team = null
+        } catch (lookupErr) {
+          if (lookupErr?.status === 404) {
+            try {
+              team = await pb
+                .collection('teams')
+                .getFirstListItem(pb.filter('team_id = {:token}', { token: cleanToken }), {
+                  expand: 'assigned_room',
+                  requestKey: null,
+                })
+            } catch (fallbackErr) {
+              if (fallbackErr?.status === 404) {
+                team = null
+              } else {
+                console.error('Scan error:', fallbackErr, fallbackErr?.data, fallbackErr?.status)
+                const entry = {
+                  id: `${Date.now()}-${Math.random()}`,
+                  status: 'error',
+                  heading: fallbackErr?.status
+                    ? `Lookup Failed (HTTP ${fallbackErr.status})`
+                    : 'Lookup Failed',
+                  subtitle: formatPbError(fallbackErr),
+                  token: cleanToken,
+                  team: null,
+                  time: formatTime(timestamp),
+                }
+                if (mountedRef.current) {
+                  setResult(entry)
+                }
+                return
+              }
+            }
           } else {
-            throw err
+            console.error('Scan error:', lookupErr, lookupErr?.data, lookupErr?.status)
+            const hint =
+              lookupErr?.status === 400
+                ? ' Check that "qr_token", "brunch_claimed", and "dinner_claimed" exist on the PocketBase "teams" collection.'
+                : ''
+            const entry = {
+              id: `${Date.now()}-${Math.random()}`,
+              status: 'error',
+              heading: lookupErr?.status
+                ? `Lookup Failed (HTTP ${lookupErr.status})`
+                : 'Lookup Failed',
+              subtitle: `${formatPbError(lookupErr)}${hint}`,
+              token: cleanToken,
+              team: null,
+              time: formatTime(timestamp),
+            }
+            if (mountedRef.current) {
+              setResult(entry)
+            }
+            return
           }
         }
 
@@ -175,7 +236,7 @@ export default function ScanPage() {
             status: 'invalid',
             heading: 'Invalid QR Pass',
             subtitle: 'No team matches this meal pass token.',
-            token,
+            token: cleanToken,
             team: null,
             time: formatTime(timestamp),
           }
@@ -191,19 +252,73 @@ export default function ScanPage() {
         const dinnerClaimed = Boolean(team.dinner_claimed)
 
         if (!brunchClaimed) {
-          const updated = await pb.collection('teams').update(team.id, {
-            brunch_claimed: true,
-          })
+          let updated
+          try {
+            updated = await pb.collection('teams').update(
+              team.id,
+              { brunch_claimed: true },
+              { expand: 'assigned_room', requestKey: null }
+            )
+          } catch (updateErr) {
+            console.error('Scan error:', updateErr, updateErr?.data, updateErr?.status)
+            const entry = {
+              id: `${Date.now()}-${Math.random()}`,
+              status: 'error',
+              heading: updateErr?.status
+                ? `Update Failed (HTTP ${updateErr.status})`
+                : 'Update Failed',
+              subtitle: formatPbError(updateErr),
+              token: cleanToken,
+              team: {
+                teamId: team.team_id || '',
+                teamName: team.team_name || '',
+                roomName,
+                seatLabel: team.seat_label || '',
+                brunchClaimed,
+                dinnerClaimed,
+              },
+              time: formatTime(timestamp),
+            }
+            if (mountedRef.current) {
+              setResult(entry)
+            }
+            return
+          }
+
+          if (!Boolean(updated.brunch_claimed)) {
+            const entry = {
+              id: `${Date.now()}-${Math.random()}`,
+              status: 'error',
+              heading: 'Schema Field Missing',
+              subtitle:
+                'PocketBase did not persist "brunch_claimed". Add "brunch_claimed" (bool) to the "teams" collection.',
+              token: cleanToken,
+              team: {
+                teamId: team.team_id || '',
+                teamName: team.team_name || '',
+                roomName,
+                seatLabel: team.seat_label || '',
+                brunchClaimed: false,
+                dinnerClaimed,
+              },
+              time: formatTime(timestamp),
+            }
+            if (mountedRef.current) {
+              setResult(entry)
+            }
+            return
+          }
+
           const entry = {
             id: `${Date.now()}-${Math.random()}`,
             status: 'brunch',
             heading: 'Brunch Approved',
             subtitle: 'Scan 1 of 2 complete. Early Dinner remains available.',
-            token,
+            token: cleanToken,
             team: {
               teamId: updated.team_id || team.team_id || '',
               teamName: updated.team_name || team.team_name || '',
-              roomName,
+              roomName: updated.expand?.assigned_room?.name || roomName,
               seatLabel: updated.seat_label || team.seat_label || '',
               brunchClaimed: true,
               dinnerClaimed: Boolean(updated.dinner_claimed),
@@ -215,19 +330,73 @@ export default function ScanPage() {
             setRecentScans((prev) => [entry, ...prev].slice(0, 12))
           }
         } else if (!dinnerClaimed) {
-          const updated = await pb.collection('teams').update(team.id, {
-            dinner_claimed: true,
-          })
+          let updated
+          try {
+            updated = await pb.collection('teams').update(
+              team.id,
+              { dinner_claimed: true },
+              { expand: 'assigned_room', requestKey: null }
+            )
+          } catch (updateErr) {
+            console.error('Scan error:', updateErr, updateErr?.data, updateErr?.status)
+            const entry = {
+              id: `${Date.now()}-${Math.random()}`,
+              status: 'error',
+              heading: updateErr?.status
+                ? `Update Failed (HTTP ${updateErr.status})`
+                : 'Update Failed',
+              subtitle: formatPbError(updateErr),
+              token: cleanToken,
+              team: {
+                teamId: team.team_id || '',
+                teamName: team.team_name || '',
+                roomName,
+                seatLabel: team.seat_label || '',
+                brunchClaimed,
+                dinnerClaimed,
+              },
+              time: formatTime(timestamp),
+            }
+            if (mountedRef.current) {
+              setResult(entry)
+            }
+            return
+          }
+
+          if (!Boolean(updated.dinner_claimed)) {
+            const entry = {
+              id: `${Date.now()}-${Math.random()}`,
+              status: 'error',
+              heading: 'Schema Field Missing',
+              subtitle:
+                'PocketBase did not persist "dinner_claimed". Add "dinner_claimed" (bool) to the "teams" collection.',
+              token: cleanToken,
+              team: {
+                teamId: team.team_id || '',
+                teamName: team.team_name || '',
+                roomName,
+                seatLabel: team.seat_label || '',
+                brunchClaimed,
+                dinnerClaimed: false,
+              },
+              time: formatTime(timestamp),
+            }
+            if (mountedRef.current) {
+              setResult(entry)
+            }
+            return
+          }
+
           const entry = {
             id: `${Date.now()}-${Math.random()}`,
             status: 'dinner',
             heading: 'Early Dinner Approved',
             subtitle: 'Scan 2 of 2 complete. Both meals are now claimed.',
-            token,
+            token: cleanToken,
             team: {
               teamId: updated.team_id || team.team_id || '',
               teamName: updated.team_name || team.team_name || '',
-              roomName,
+              roomName: updated.expand?.assigned_room?.name || roomName,
               seatLabel: updated.seat_label || team.seat_label || '',
               brunchClaimed: true,
               dinnerClaimed: true,
@@ -244,7 +413,7 @@ export default function ScanPage() {
             status: 'exhausted',
             heading: 'Pass Already Used (2/2)',
             subtitle: 'Both Brunch and Early Dinner have already been claimed.',
-            token,
+            token: cleanToken,
             team: {
               teamId: team.team_id || '',
               teamName: team.team_name || '',
@@ -261,12 +430,13 @@ export default function ScanPage() {
           }
         }
       } catch (err) {
+        console.error('Scan error:', err, err?.data, err?.status)
         const entry = {
           id: `${Date.now()}-${Math.random()}`,
           status: 'error',
-          heading: 'Scan Error',
-          subtitle: err?.message || 'Unable to verify pass with PocketBase.',
-          token,
+          heading: err?.status ? `Scan Error (HTTP ${err.status})` : 'Scan Error',
+          subtitle: formatPbError(err),
+          token: cleanToken,
           team: null,
           time: formatTime(timestamp),
         }
